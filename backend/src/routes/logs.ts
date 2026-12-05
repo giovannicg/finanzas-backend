@@ -10,6 +10,8 @@ router.use(authenticate);
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   const { type, level, page = '1', limit = '50' } = req.query;
 
+  // También personal a propósito: los logs son una superficie de diagnóstico,
+  // no información del hogar. Tu pareja no necesita tus trazas de petición.
   const where: Record<string, unknown> = { userId: req.userId };
   if (type) where.type = type;
   if (level) where.level = level;

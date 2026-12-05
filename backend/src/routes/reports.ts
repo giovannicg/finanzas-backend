@@ -45,6 +45,7 @@ router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
 
   const report = await computeReport(
     req.userId!,
+    req.scope!,
     period as ReportPeriodType,
     reference,
     smallThreshold
@@ -69,7 +70,7 @@ router.get('/calendar', async (req: AuthRequest, res: Response): Promise<void> =
     return;
   }
 
-  const calendar = await computeAnnualCalendar(req.userId!, year, month);
+  const calendar = await computeAnnualCalendar(req.userId!, req.scope!, year, month);
   res.json(calendar);
 });
 

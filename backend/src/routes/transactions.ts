@@ -7,19 +7,25 @@ import { authenticate, AuthRequest } from '../middleware/auth';
 import { checkAlerts } from '../services/alertChecker';
 import { writeLog } from '../services/logger';
 import { EXPENSE_TYPES } from '../services/budget';
+import { categorize } from '../services/categorizer';
+import { ownerFilter } from '../lib/scope';
 
 const router = Router();
+
+/** Formas de pago aceptadas. El atajo de efectivo manda "CASH". */
+const PAYMENT_METHODS = ['CARD', 'CASH', 'TRANSFER', 'OTHER'];
 
 router.use(authenticate);
 
 // GET /api/transactions
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
-  const { category, expenseType, from, to, page = '1', limit = '20' } = req.query;
+  const { category, expenseType, paymentMethod, from, to, page = '1', limit = '20' } = req.query;
 
-  const where: Record<string, unknown> = { userId: req.userId };
+  const where: Record<string, unknown> = { ...ownerFilter(req.scope!) };
 
   if (category) where.category = category;
   if (expenseType) where.expenseType = expenseType;
+  if (paymentMethod) where.paymentMethod = paymentMethod;
 
   if (from || to) {
     where.date = {
@@ -45,10 +51,18 @@ router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
 
 // POST /api/transactions
 router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
-  const { amount, merchant, cardLast4, category, date, installments, expenseType } = req.body;
+  const {
+    amount,
+    merchant,
+    cardLast4,
+    date,
+    installments,
+    expenseType,
+    paymentMethod,
+  } = req.body;
 
-  if (!amount || !merchant || !category) {
-    res.status(400).json({ error: 'amount, merchant y category son requeridos' });
+  if (!amount || !merchant) {
+    res.status(400).json({ error: 'amount y merchant son requeridos' });
     return;
   }
 
@@ -56,7 +70,18 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
     res.status(400).json({ error: `expenseType debe ser uno de: ${EXPENSE_TYPES.join(', ')}` });
     return;
   }
+
+  if (paymentMethod && !PAYMENT_METHODS.includes(paymentMethod)) {
+    res.status(400).json({ error: `paymentMethod debe ser uno de: ${PAYMENT_METHODS.join(', ')}` });
+    return;
+  }
+
+  // La categoría es opcional: así un atajo de iOS solo necesita mandar importe y
+  // concepto, y el categorizador deduce el resto a partir del comercio.
+  const category = req.body.category?.trim() || categorize(merchant);
+
   const type = expenseType ?? 'VARIABLE';
+  const method = paymentMethod ?? 'CARD';
 
   const totalAmount = parseFloat(amount);
   const months = installments ? parseInt(installments) : 1;
@@ -82,6 +107,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
         installmentNumber: i + 1,
         installmentGroupId: groupId,
         expenseType: type,
+        paymentMethod: method,
       };
     });
 
@@ -112,6 +138,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
       rawText: `Manual: ${merchant}`,
       date: date ? new Date(date) : new Date(),
       expenseType: type,
+      paymentMethod: method,
     },
   });
 
@@ -142,7 +169,7 @@ router.get('/summary', async (req: AuthRequest, res: Response): Promise<void> =>
   // Category breakdown for the selected month
   const rows = await prisma.transaction.groupBy({
     by: ['category'],
-    where: { userId: req.userId, date: { gte: start, lt: end } },
+    where: { ...ownerFilter(req.scope!), date: { gte: start, lt: end } },
     _sum: { amount: true },
     _count: { id: true },
     orderBy: { _sum: { amount: 'desc' } },
@@ -153,7 +180,7 @@ router.get('/summary', async (req: AuthRequest, res: Response): Promise<void> =>
   const topCategory = rows[0]?.category ?? null;
 
   // Colors from custom categories
-  const customCats = await prisma.category.findMany({ where: { userId: req.userId } });
+  const customCats = await prisma.category.findMany({ where: ownerFilter(req.scope!) });
   const colorMap = new Map(customCats.map((c) => [c.name, c.color]));
 
   const DEFAULT_COLORS: Record<string, string> = {
@@ -169,7 +196,9 @@ router.get('/summary', async (req: AuthRequest, res: Response): Promise<void> =>
   }));
 
   // Alerts triggered (>=80% of limit)
-  const alerts = await prisma.alert.findMany({ where: { userId: req.userId, active: true } });
+  const alerts = await prisma.alert.findMany({
+    where: { ...ownerFilter(req.scope!), active: true },
+  });
   let alertsTriggered = 0;
   for (const alert of alerts) {
     const row = rows.find((r) => r.category === alert.category);
@@ -184,7 +213,7 @@ router.get('/summary', async (req: AuthRequest, res: Response): Promise<void> =>
     const mStart = new Date(d.getFullYear(), d.getMonth(), 1);
     const mEnd = new Date(d.getFullYear(), d.getMonth() + 1, 1);
     const agg = await prisma.transaction.aggregate({
-      where: { userId: req.userId, date: { gte: mStart, lt: mEnd } },
+      where: { ...ownerFilter(req.scope!), date: { gte: mStart, lt: mEnd } },
       _sum: { amount: true },
     });
     monthly.push({
@@ -206,7 +235,7 @@ router.get('/export', async (req: AuthRequest, res: Response): Promise<void> => 
   const end   = new Date(y, m, 1);
 
   const txs = await prisma.transaction.findMany({
-    where: { userId: req.userId, date: { gte: start, lt: end } },
+    where: { ...ownerFilter(req.scope!), date: { gte: start, lt: end } },
     orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
   });
 
@@ -278,7 +307,7 @@ router.get('/export', async (req: AuthRequest, res: Response): Promise<void> => 
 // PATCH /api/transactions/:id
 router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const tx = await prisma.transaction.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
 
   if (!tx) {
@@ -286,8 +315,14 @@ router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
     return;
   }
 
-  const { amount, merchant, cardLast4, category, date, installments, expenseType } = req.body;
+  const { amount, merchant, cardLast4, category, date, installments, expenseType, paymentMethod } =
+    req.body;
   const months = installments ? parseInt(installments) : 1;
+
+  if (paymentMethod && !PAYMENT_METHODS.includes(paymentMethod)) {
+    res.status(400).json({ error: `paymentMethod debe ser uno de: ${PAYMENT_METHODS.join(', ')}` });
+    return;
+  }
 
   if (expenseType && !(EXPENSE_TYPES as readonly string[]).includes(expenseType)) {
     res.status(400).json({ error: `expenseType debe ser uno de: ${EXPENSE_TYPES.join(', ')}` });
@@ -321,6 +356,7 @@ router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
         installmentNumber: i + 1,
         installmentGroupId: groupId,
         expenseType: expenseType ?? tx.expenseType,
+        paymentMethod: paymentMethod ?? tx.paymentMethod,
       };
     });
 
@@ -347,6 +383,7 @@ router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
       ...(category !== undefined ? { category } : {}),
       ...(date !== undefined ? { date: new Date(date) } : {}),
       ...(expenseType !== undefined ? { expenseType } : {}),
+      ...(paymentMethod !== undefined ? { paymentMethod } : {}),
     },
   });
 
@@ -364,7 +401,7 @@ router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
 // GET /api/transactions/:id
 router.get('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const tx = await prisma.transaction.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
 
   if (!tx) {
@@ -379,7 +416,7 @@ router.get('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
 // Query param: ?all=true → elimina todas las cuotas del mismo grupo
 router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const tx = await prisma.transaction.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
 
   if (!tx) {
@@ -389,7 +426,7 @@ router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => 
 
   if (req.query.all === 'true' && tx.installmentGroupId) {
     await prisma.transaction.deleteMany({
-      where: { installmentGroupId: tx.installmentGroupId, userId: req.userId },
+      where: { installmentGroupId: tx.installmentGroupId, ...ownerFilter(req.scope!) },
     });
     writeLog({
       type: 'TRANSACTION',

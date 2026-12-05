@@ -86,14 +86,26 @@ export const EXPENSE_TYPE_LABELS: Record<ExpenseType, string> = {
   UNEXPECTED: "Imprevisto",
 };
 
+export type PaymentMethod = "CARD" | "CASH" | "TRANSFER" | "OTHER";
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  CARD: "Tarjeta",
+  CASH: "Efectivo",
+  TRANSFER: "Transferencia",
+  OTHER: "Otro",
+};
+
 export interface Transaction {
   id: string;
+  /** Quién registró el gasto. Útil al compartir hogar. */
+  userId?: string;
   amount: number;
   merchant: string;
   cardLast4?: string;
   date: string;
   category: string;
   expenseType?: ExpenseType;
+  paymentMethod?: PaymentMethod;
   plannedEventId?: string | null;
   installments?: number;
   installmentNumber?: number;
@@ -124,17 +136,19 @@ export const transactions = {
   create: (data: {
     amount: number;
     merchant: string;
-    category: string;
+    /** Opcional: si se omite, el backend la deduce del comercio. */
+    category?: string;
     cardLast4?: string;
     date?: string;
     installments?: number;
     expenseType?: ExpenseType;
+    paymentMethod?: PaymentMethod;
   }) =>
     request<Transaction | { installmentGroupId: string; count: number; monthlyAmount: number; totalAmount: number }>("/api/transactions", {
       method: "POST",
       body: JSON.stringify(data),
     }),
-  update: (id: string, data: Partial<{ amount: number; merchant: string; category: string; cardLast4: string; date: string; installments: number; expenseType: ExpenseType }>) =>
+  update: (id: string, data: Partial<{ amount: number; merchant: string; category: string; cardLast4: string; date: string; installments: number; expenseType: ExpenseType; paymentMethod: PaymentMethod }>) =>
     request<Transaction | { installmentGroupId: string; count: number; monthlyAmount: number; totalAmount: number }>(`/api/transactions/${id}`, {
       method: "PATCH",
       body: JSON.stringify(data),
@@ -589,6 +603,14 @@ export interface SmallExpenseAnalysis {
   topMerchants: { merchant: string; count: number; total: number }[];
 }
 
+export interface MemberSpend {
+  userId: string;
+  name: string;
+  total: number;
+  count: number;
+  share: number;
+}
+
 export interface SpendingPattern {
   merchant: string;
   category: string;
@@ -623,6 +645,9 @@ export interface FinancialReport {
   };
   byCategory: CategorySpend[];
   byExpenseType: Record<ExpenseType, number>;
+  byPaymentMethod: Record<PaymentMethod, number>;
+  /** Quién pagó qué. Vacío si no compartes hogar. */
+  byMember: MemberSpend[];
   budgetComparison: {
     income: number;
     allocated: number;
@@ -698,4 +723,50 @@ export const reports = {
   },
   calendar: (year: number, month: number) =>
     request<AnnualCalendar>(`/api/reports/calendar?year=${year}&month=${month}`),
+};
+
+// ── Hogar compartido ──────────────────────────────────────────────────────────
+
+export interface HouseholdMember {
+  id: string;
+  name: string;
+  email: string;
+  isYou: boolean;
+}
+
+export interface HouseholdInvite {
+  id: string;
+  code: string;
+  expiresAt: string;
+}
+
+export interface HouseholdState {
+  household: { id: string; name: string; createdAt: string } | null;
+  displayName: string | null;
+  members: HouseholdMember[];
+  invites: HouseholdInvite[];
+}
+
+export const households = {
+  me: () => request<HouseholdState>("/api/households/me"),
+  create: (name: string) =>
+    request<{ id: string; name: string }>("/api/households", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  invite: () =>
+    request<HouseholdInvite>("/api/households/invites", { method: "POST" }),
+  revokeInvite: (id: string) =>
+    request<void>(`/api/households/invites/${id}`, { method: "DELETE" }),
+  join: (code: string) =>
+    request<{ id: string; name: string }>("/api/households/join", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  leave: () => request<void>("/api/households/leave", { method: "POST" }),
+  setDisplayName: (displayName: string | null) =>
+    request<{ id: string; displayName: string | null; name: string }>(
+      "/api/households/me/display-name",
+      { method: "PATCH", body: JSON.stringify({ displayName }) }
+    ),
 };

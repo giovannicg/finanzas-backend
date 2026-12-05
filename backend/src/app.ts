@@ -16,6 +16,7 @@ import plannedEventsRouter from './routes/plannedEvents';
 import fundsRouter from './routes/funds';
 import budgetRouter from './routes/budget';
 import reportsRouter from './routes/reports';
+import householdsRouter from './routes/households';
 import { requestLogger } from './middleware/requestLogger';
 
 const app = express();
@@ -42,6 +43,7 @@ app.use('/api/planned-events', plannedEventsRouter);
 app.use('/api/funds', fundsRouter);
 app.use('/api/budget', budgetRouter);
 app.use('/api/reports', reportsRouter);
+app.use('/api/households', householdsRouter);
 
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 

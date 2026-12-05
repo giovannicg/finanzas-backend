@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { authenticate, AuthRequest } from '../middleware/auth';
+import { ownerFilter } from '../lib/scope';
 
 const router = Router();
 
@@ -12,7 +13,7 @@ const FREQUENCIES = ['MONTHLY', 'ONE_TIME'];
 // GET /api/incomes
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   const incomes = await prisma.income.findMany({
-    where: { userId: req.userId },
+    where: ownerFilter(req.scope!),
     orderBy: [{ active: 'desc' }, { amount: 'desc' }],
   });
 
@@ -68,7 +69,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
 // PATCH /api/incomes/:id
 router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const existing = await prisma.income.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
   if (!existing) {
     res.status(404).json({ error: 'Ingreso no encontrado' });
@@ -103,7 +104,7 @@ router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
 // DELETE /api/incomes/:id
 router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const existing = await prisma.income.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
   if (!existing) {
     res.status(404).json({ error: 'Ingreso no encontrado' });

@@ -16,6 +16,7 @@ import {
   Target,
   Tag,
   KeyRound,
+  Users,
   Settings,
   LogOut,
 } from "lucide-react";
@@ -32,11 +33,12 @@ const navItems = [
   { href: "/dashboard/funds", label: "Fondos", Icon: PiggyBank },
   { href: "/dashboard/budgets", label: "Límites", Icon: Target },
   { href: "/dashboard/categories", label: "Categorías", Icon: Tag },
+  { href: "/dashboard/household", label: "Hogar", Icon: Users },
   { href: "/dashboard/tokens", label: "API Tokens", Icon: KeyRound },
   { href: "/onboarding", label: "Configuración", Icon: Settings },
 ];
 
-/** En móvil no caben las trece entradas; se muestran las más usadas. */
+/** En móvil no caben las catorce entradas; se muestran las más usadas. */
 const MOBILE_HREFS = [
   "/dashboard",
   "/dashboard/plan",

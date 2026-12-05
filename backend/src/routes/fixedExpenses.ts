@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { authenticate, AuthRequest } from '../middleware/auth';
+import { ownerFilter } from '../lib/scope';
 
 const router = Router();
 
@@ -9,7 +10,7 @@ router.use(authenticate);
 // GET /api/fixed-expenses
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   const expenses = await prisma.fixedExpense.findMany({
-    where: { userId: req.userId },
+    where: ownerFilter(req.scope!),
     orderBy: [{ active: 'desc' }, { amount: 'desc' }],
   });
 
@@ -57,7 +58,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
 // PATCH /api/fixed-expenses/:id
 router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const existing = await prisma.fixedExpense.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
   if (!existing) {
     res.status(404).json({ error: 'Gasto fijo no encontrado' });
@@ -86,7 +87,7 @@ router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
 // DELETE /api/fixed-expenses/:id
 router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const existing = await prisma.fixedExpense.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
   if (!existing) {
     res.status(404).json({ error: 'Gasto fijo no encontrado' });

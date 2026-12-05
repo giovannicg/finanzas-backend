@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { authenticate, AuthRequest } from '../middleware/auth';
+import { ownerFilter } from '../lib/scope';
 
 const router = Router();
 
@@ -9,7 +10,7 @@ router.use(authenticate);
 // GET /api/categories
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   const categories = await prisma.category.findMany({
-    where: { userId: req.userId },
+    where: ownerFilter(req.scope!),
     orderBy: { name: 'asc' },
   });
   res.json(categories);
@@ -24,8 +25,8 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
     return;
   }
 
-  const existing = await prisma.category.findUnique({
-    where: { userId_name: { userId: req.userId!, name: name.trim() } },
+  const existing = await prisma.category.findFirst({
+    where: { ...ownerFilter(req.scope!), name: name.trim() },
   });
 
   if (existing) {
@@ -47,7 +48,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
 // PATCH /api/categories/:id
 router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const existing = await prisma.category.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
 
   if (!existing) {
@@ -70,7 +71,7 @@ router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
 // DELETE /api/categories/:id
 router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const existing = await prisma.category.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
 
   if (!existing) {

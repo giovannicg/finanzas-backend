@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { ownerFilter, memberLabel } from '../lib/scope';
 import { computeMonthlyBudget, enrichPlannedEvent, EXPENSE_TYPES, type ExpenseType } from './budget';
 import { buildRecommendations } from './recommendations';
 
@@ -23,6 +24,9 @@ const DEFAULT_CATEGORY_COLORS: Record<string, string> = {
   Salud: '#4ade80', Supermercado: '#facc15', Compras: '#f472b6',
   Servicios: '#38bdf8', Educación: '#fb923c', Viajes: '#2dd4bf', Otros: '#94a3b8',
 };
+
+export const PAYMENT_METHODS = ['CARD', 'CASH', 'TRANSFER', 'OTHER'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export type ReportPeriodType = 'week' | 'month';
 
@@ -81,6 +85,14 @@ export interface SmallExpenseAnalysis {
   topMerchants: { merchant: string; count: number; total: number }[];
 }
 
+export interface MemberSpend {
+  userId: string;
+  name: string;
+  total: number;
+  count: number;
+  share: number;
+}
+
 export interface SpendingPattern {
   merchant: string;
   category: string;
@@ -137,6 +149,10 @@ export interface FinancialReport {
   };
   byCategory: CategorySpend[];
   byExpenseType: Record<ExpenseType, number>;
+  /** Cuánto del gasto pasó por tarjeta y cuánto por efectivo. */
+  byPaymentMethod: Record<PaymentMethod, number>;
+  /** Quién pagó qué. Vacío si no compartes hogar con nadie. */
+  byMember: MemberSpend[];
   /** Solo en informes mensuales: el presupuesto completo del mes. */
   budgetComparison: BudgetComparisonSummary | null;
   breaches: BudgetBreach[];
@@ -165,6 +181,7 @@ function formatLabel(type: ReportPeriodType, start: Date, end: Date): string {
 
 export async function computeReport(
   userId: string,
+  scope: string[],
   type: ReportPeriodType,
   reference: Date,
   smallThreshold: number = DEFAULT_SMALL_EXPENSE_THRESHOLD
@@ -174,24 +191,31 @@ export async function computeReport(
 
   const sixMonthsAgo = new Date(start.getFullYear(), start.getMonth() - 5, 1);
 
-  const [user, txs, prevAgg, alerts, customCats, events, funds, fixedExpenses, fundMovements] =
+  const owner = ownerFilter(scope);
+
+  const [user, members, txs, prevAgg, alerts, customCats, events, funds, fixedExpenses, fundMovements] =
     await Promise.all([
       prisma.user.findUnique({ where: { id: userId }, select: { currency: true } }),
+      // Los miembros del hogar, para poder atribuir cada gasto a quien lo pagó.
+      prisma.user.findMany({
+        where: { id: { in: scope } },
+        select: { id: true, displayName: true, email: true },
+      }),
       prisma.transaction.findMany({
-        where: { userId, date: { gte: start, lt: end } },
+        where: { ...owner, date: { gte: start, lt: end } },
         orderBy: { date: 'desc' },
       }),
       prisma.transaction.aggregate({
-        where: { userId, date: { gte: prev.start, lt: prev.end } },
+        where: { ...owner, date: { gte: prev.start, lt: prev.end } },
         _sum: { amount: true },
       }),
-      prisma.alert.findMany({ where: { userId, active: true } }),
-      prisma.category.findMany({ where: { userId } }),
-      prisma.plannedEvent.findMany({ where: { userId, active: true } }),
-      prisma.fund.findMany({ where: { userId } }),
-      prisma.fixedExpense.findMany({ where: { userId, active: true } }),
+      prisma.alert.findMany({ where: { ...owner, active: true } }),
+      prisma.category.findMany({ where: owner }),
+      prisma.plannedEvent.findMany({ where: { ...owner, active: true } }),
+      prisma.fund.findMany({ where: owner }),
+      prisma.fixedExpense.findMany({ where: { ...owner, active: true } }),
       prisma.fundMovement.findMany({
-        where: { fund: { userId }, date: { gte: sixMonthsAgo, lt: end } },
+        where: { fund: owner, date: { gte: sixMonthsAgo, lt: end } },
       }),
     ]);
 
@@ -234,10 +258,49 @@ export async function computeReport(
     byExpenseType[key] = round2(byExpenseType[key] + tx.amount);
   }
 
+  // ── Quién pagó ─────────────────────────────────────────────────────────────
+  // Solo tiene sentido con más de un miembro; en solitario se deja vacío para
+  // no mostrar una sección que repite el total.
+  const memberMap = new Map<string, { total: number; count: number }>();
+  for (const tx of txs) {
+    const entry = memberMap.get(tx.userId) ?? { total: 0, count: 0 };
+    entry.total += tx.amount;
+    entry.count += 1;
+    memberMap.set(tx.userId, entry);
+  }
+
+  const byMember: MemberSpend[] =
+    members.length > 1
+      ? members
+          .map((m) => {
+            const spent = memberMap.get(m.id) ?? { total: 0, count: 0 };
+            return {
+              userId: m.id,
+              name: memberLabel(m),
+              total: round2(spent.total),
+              count: spent.count,
+              share: totalSpent > 0 ? round2((spent.total / totalSpent) * 100) : 0,
+            };
+          })
+          .sort((a, b) => b.total - a.total)
+      : [];
+
+  // ── Tarjeta vs. efectivo ───────────────────────────────────────────────────
+  const byPaymentMethod = PAYMENT_METHODS.reduce(
+    (acc, m) => ({ ...acc, [m]: 0 }),
+    {} as Record<PaymentMethod, number>
+  );
+  for (const tx of txs) {
+    const key = (PAYMENT_METHODS as readonly string[]).includes(tx.paymentMethod)
+      ? (tx.paymentMethod as PaymentMethod)
+      : 'OTHER';
+    byPaymentMethod[key] = round2(byPaymentMethod[key] + tx.amount);
+  }
+
   // ── Presupuesto vs. real (solo tiene sentido en informe mensual) ───────────
   let budgetComparison: BudgetComparisonSummary | null = null;
   if (type === 'month') {
-    const budget = await computeMonthlyBudget(userId, start.getFullYear(), start.getMonth() + 1);
+    const budget = await computeMonthlyBudget(userId, scope, start.getFullYear(), start.getMonth() + 1);
     budgetComparison = {
       income: budget.income.total,
       allocated: budget.allocations.total,
@@ -404,6 +467,8 @@ export async function computeReport(
     totals: { spent: totalSpent, transactionCount: txs.length, previousSpent, changePercent },
     byCategory,
     byExpenseType,
+    byPaymentMethod,
+    byMember,
     budgetComparison,
     breaches,
     smallExpenses,

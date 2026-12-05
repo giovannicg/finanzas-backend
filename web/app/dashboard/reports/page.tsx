@@ -5,7 +5,9 @@ import { TrendingUp, TrendingDown } from "lucide-react";
 import {
   reports as api,
   EXPENSE_TYPE_LABELS,
+  PAYMENT_METHOD_LABELS,
   type ExpenseType,
+  type PaymentMethod,
   type FinancialReport,
   type ReportPeriodType,
 } from "@/lib/api";
@@ -235,6 +237,35 @@ export default function ReportsPage() {
               )}
             </Card>
 
+            {/* Tarjeta vs. efectivo */}
+            <Card title="Tarjeta frente a efectivo">
+              {data.totals.spent === 0 ? (
+                <Empty message="Sin gastos en este periodo." />
+              ) : (
+                <div className="space-y-3">
+                  {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[])
+                    .filter((m) => (data.byPaymentMethod[m] ?? 0) > 0)
+                    .map((m) => (
+                      <div key={m}>
+                        <div className="mb-1 flex items-center justify-between text-sm">
+                          <span className="text-gray-300">{PAYMENT_METHOD_LABELS[m]}</span>
+                          <span className="tabular-nums text-gray-400">
+                            {money(data.byPaymentMethod[m] ?? 0)}
+                            <span className="ml-2 text-xs text-gray-600">
+                              {Math.round(((data.byPaymentMethod[m] ?? 0) / data.totals.spent) * 100)}%
+                            </span>
+                          </span>
+                        </div>
+                        <Progress
+                          value={((data.byPaymentMethod[m] ?? 0) / data.totals.spent) * 100}
+                          tone={m === "CASH" ? "emerald" : "indigo"}
+                        />
+                      </div>
+                    ))}
+                </div>
+              )}
+            </Card>
+
             {/* Por tipo de gasto */}
             <Card title="Por tipo de gasto">
               {data.totals.spent === 0 ? (
@@ -262,6 +293,33 @@ export default function ReportsPage() {
               )}
             </Card>
           </div>
+
+          {/* Quién pagó: solo con hogar compartido */}
+          {data.byMember.length > 1 && (
+            <Card title="Quién pagó">
+              <div className="space-y-3">
+                {data.byMember.map((m) => (
+                  <div key={m.userId}>
+                    <div className="mb-1 flex items-center justify-between text-sm">
+                      <span className="text-gray-300">{m.name}</span>
+                      <span className="tabular-nums text-gray-400">
+                        {money(m.total)}
+                        <span className="ml-2 text-xs text-gray-600">{m.share}%</span>
+                      </span>
+                    </div>
+                    <Progress value={m.share} />
+                    <p className="mt-0.5 text-xs text-gray-600">
+                      {m.count} {m.count === 1 ? "movimiento" : "movimientos"}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-3 text-xs text-gray-600">
+                Esto no es un reparto de cuentas: es quién puso el dinero. El presupuesto y los
+                límites son del hogar, no de cada uno.
+              </p>
+            </Card>
+          )}
 
           {/* Categorías excedidas */}
           {data.breaches.length > 0 && (

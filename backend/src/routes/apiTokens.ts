@@ -9,6 +9,8 @@ router.use(authenticate);
 
 // GET /api/tokens — listar tokens (sin mostrar el valor)
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
+  // Deliberadamente NO usa el alcance del hogar: un API token es una credencial
+  // personal. Compartir el presupuesto no es compartir las llaves de la cuenta.
   const tokens = await prisma.apiToken.findMany({
     where: { userId: req.userId },
     select: { id: true, name: true, createdAt: true, lastUsedAt: true },

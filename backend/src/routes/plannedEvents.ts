@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { authenticate, AuthRequest } from '../middleware/auth';
+import { ownerFilter } from '../lib/scope';
 import { enrichPlannedEvent } from '../services/budget';
 import { writeLog } from '../services/logger';
 
@@ -25,7 +26,10 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 // GET /api/planned-events
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   const events = await prisma.plannedEvent.findMany({
-    where: { userId: req.userId, ...(req.query.includeInactive === 'true' ? {} : { active: true }) },
+    where: {
+      ...ownerFilter(req.scope!),
+      ...(req.query.includeInactive === 'true' ? {} : { active: true }),
+    },
   });
 
   const reference = new Date();
@@ -55,7 +59,9 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
     return;
   }
   if (fundId) {
-    const fund = await prisma.fund.findFirst({ where: { id: fundId, userId: req.userId } });
+    const fund = await prisma.fund.findFirst({
+      where: { id: fundId, ...ownerFilter(req.scope!) },
+    });
     if (!fund) {
       res.status(400).json({ error: 'El fondo indicado no existe' });
       return;
@@ -82,7 +88,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
 // PATCH /api/planned-events/:id
 router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const existing = await prisma.plannedEvent.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
   if (!existing) {
     res.status(404).json({ error: 'Evento no encontrado' });
@@ -119,7 +125,7 @@ router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
  */
 router.post('/:id/reserve', async (req: AuthRequest, res: Response): Promise<void> => {
   const event = await prisma.plannedEvent.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
   if (!event) {
     res.status(404).json({ error: 'Evento no encontrado' });
@@ -180,7 +186,7 @@ router.post('/:id/reserve', async (req: AuthRequest, res: Response): Promise<voi
  */
 router.post('/:id/settle', async (req: AuthRequest, res: Response): Promise<void> => {
   const event = await prisma.plannedEvent.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
   if (!event) {
     res.status(404).json({ error: 'Evento no encontrado' });
@@ -273,7 +279,7 @@ router.post('/:id/settle', async (req: AuthRequest, res: Response): Promise<void
 // DELETE /api/planned-events/:id
 router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const existing = await prisma.plannedEvent.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
   if (!existing) {
     res.status(404).json({ error: 'Evento no encontrado' });

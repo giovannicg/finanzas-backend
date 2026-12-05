@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { authenticate, AuthRequest } from '../middleware/auth';
+import { ownerFilter } from '../lib/scope';
 
 const router = Router();
 
@@ -9,7 +10,7 @@ router.use(authenticate);
 // GET /api/alerts
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   const alerts = await prisma.alert.findMany({
-    where: { userId: req.userId },
+    where: ownerFilter(req.scope!),
     orderBy: { createdAt: 'desc' },
   });
 
@@ -22,7 +23,11 @@ router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
         : new Date(now.getFullYear(), now.getMonth(), 1);
 
       const { _sum } = await prisma.transaction.aggregate({
-        where: { userId: req.userId!, category: alert.category, date: { gte: periodStart } },
+        where: {
+          ...ownerFilter(req.scope!),
+          category: alert.category,
+          date: { gte: periodStart },
+        },
         _sum: { amount: true },
       });
 
@@ -54,7 +59,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
 
   // Upsert: one alert per user+category+period
   const existing = await prisma.alert.findFirst({
-    where: { userId: req.userId, category, period },
+    where: { ...ownerFilter(req.scope!), category, period },
   });
 
   let alert;
@@ -80,7 +85,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
 // PATCH /api/alerts/:id
 router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const existing = await prisma.alert.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
 
   if (!existing) {
@@ -103,7 +108,7 @@ router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
 // DELETE /api/alerts/:id
 router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const existing = await prisma.alert.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
 
   if (!existing) {

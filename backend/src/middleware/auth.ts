@@ -3,10 +3,17 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
 import { background } from '../lib/background';
+import { resolveScope } from '../lib/scope';
 
 
 export interface AuthRequest extends Request {
+  /** Quién hace la petición. Es lo que se graba en toda escritura. */
   userId?: string;
+  /**
+   * Ids cuyos datos puede leer: él mismo, o todos los miembros de su hogar.
+   * Las lecturas deben filtrar por esto, no por `userId`.
+   */
+  scope?: string[];
 }
 
 export async function authenticate(req: AuthRequest, res: Response, next: NextFunction): Promise<void> {
@@ -29,6 +36,7 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
     // Actualizar lastUsedAt sin bloquear
     background(prisma.apiToken.update({ where: { id: apiToken.id }, data: { lastUsedAt: new Date() } }));
     req.userId = apiToken.userId;
+    req.scope = await resolveScope(apiToken.userId);
     next();
     return;
   }
@@ -37,6 +45,7 @@ export async function authenticate(req: AuthRequest, res: Response, next: NextFu
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET!) as { userId: string };
     req.userId = payload.userId;
+    req.scope = await resolveScope(payload.userId);
     next();
   } catch {
     res.status(401).json({ error: 'Token inválido o expirado' });

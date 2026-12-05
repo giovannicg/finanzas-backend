@@ -1,6 +1,7 @@
 import { Router, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { authenticate, AuthRequest } from '../middleware/auth';
+import { ownerFilter } from '../lib/scope';
 import { writeLog } from '../services/logger';
 
 const router = Router();
@@ -41,7 +42,7 @@ function suggestedMonthlyContribution(
 // GET /api/funds
 router.get('/', async (req: AuthRequest, res: Response): Promise<void> => {
   const funds = await prisma.fund.findMany({
-    where: { userId: req.userId },
+    where: ownerFilter(req.scope!),
     include: {
       events: { where: { active: true }, select: { id: true, name: true, savedAmount: true } },
     },
@@ -118,7 +119,7 @@ router.post('/', async (req: AuthRequest, res: Response): Promise<void> => {
 // PATCH /api/funds/:id
 router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const existing = await prisma.fund.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
   if (!existing) {
     res.status(404).json({ error: 'Fondo no encontrado' });
@@ -157,7 +158,7 @@ router.patch('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
  */
 router.post('/:id/movements', async (req: AuthRequest, res: Response): Promise<void> => {
   const fund = await prisma.fund.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
   if (!fund) {
     res.status(404).json({ error: 'Fondo no encontrado' });
@@ -215,7 +216,7 @@ router.post('/:id/movements', async (req: AuthRequest, res: Response): Promise<v
 // GET /api/funds/:id/movements
 router.get('/:id/movements', async (req: AuthRequest, res: Response): Promise<void> => {
   const fund = await prisma.fund.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
   });
   if (!fund) {
     res.status(404).json({ error: 'Fondo no encontrado' });
@@ -234,7 +235,7 @@ router.get('/:id/movements', async (req: AuthRequest, res: Response): Promise<vo
 // DELETE /api/funds/:id
 router.delete('/:id', async (req: AuthRequest, res: Response): Promise<void> => {
   const fund = await prisma.fund.findFirst({
-    where: { id: req.params.id, userId: req.userId },
+    where: { id: req.params.id, ...ownerFilter(req.scope!) },
     include: { events: true },
   });
   if (!fund) {

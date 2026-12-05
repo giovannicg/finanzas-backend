@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { ownerFilter } from '../lib/scope';
 import { enrichPlannedEvent, nextOccurrence } from './budget';
 
 /**
@@ -75,15 +76,18 @@ export interface AnnualCalendar {
 
 export async function computeAnnualCalendar(
   userId: string,
+  scope: string[],
   fromYear: number,
   fromMonth: number
 ): Promise<AnnualCalendar> {
+  const owner = ownerFilter(scope);
+
   const [user, incomes, fixedExpenses, events, funds] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { currency: true } }),
-    prisma.income.findMany({ where: { userId, active: true } }),
-    prisma.fixedExpense.findMany({ where: { userId, active: true } }),
-    prisma.plannedEvent.findMany({ where: { userId, active: true } }),
-    prisma.fund.findMany({ where: { userId } }),
+    prisma.income.findMany({ where: { ...owner, active: true } }),
+    prisma.fixedExpense.findMany({ where: { ...owner, active: true } }),
+    prisma.plannedEvent.findMany({ where: { ...owner, active: true } }),
+    prisma.fund.findMany({ where: owner }),
   ]);
 
   // Un ingreso variable se proyecta con su estimación prudente.

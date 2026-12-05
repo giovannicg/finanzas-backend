@@ -1,4 +1,5 @@
 import { prisma } from '../lib/prisma';
+import { ownerFilter } from '../lib/scope';
 import type { PlannedEvent } from '@prisma/client';
 
 /**
@@ -150,22 +151,27 @@ export interface MonthlyBudget {
 
 export async function computeMonthlyBudget(
   userId: string,
+  scope: string[],
   year: number,
   month: number
 ): Promise<MonthlyBudget> {
   const monthStart = new Date(year, month - 1, 1);
   const monthEnd = new Date(year, month, 1);
 
+  // `owner` agrega a todo el hogar; `userId` solo se usa para las preferencias
+  // de quien pregunta (su moneda), que son personales.
+  const owner = ownerFilter(scope);
+
   const [user, incomes, fixedExpenses, alerts, events, funds, actualRows] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { currency: true } }),
-    prisma.income.findMany({ where: { userId, active: true } }),
-    prisma.fixedExpense.findMany({ where: { userId, active: true } }),
-    prisma.alert.findMany({ where: { userId, active: true } }),
-    prisma.plannedEvent.findMany({ where: { userId, active: true } }),
-    prisma.fund.findMany({ where: { userId } }),
+    prisma.income.findMany({ where: { ...owner, active: true } }),
+    prisma.fixedExpense.findMany({ where: { ...owner, active: true } }),
+    prisma.alert.findMany({ where: { ...owner, active: true } }),
+    prisma.plannedEvent.findMany({ where: { ...owner, active: true } }),
+    prisma.fund.findMany({ where: owner }),
     prisma.transaction.groupBy({
       by: ['expenseType'],
-      where: { userId, date: { gte: monthStart, lt: monthEnd } },
+      where: { ...owner, date: { gte: monthStart, lt: monthEnd } },
       _sum: { amount: true },
     }),
   ]);

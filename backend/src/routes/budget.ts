@@ -23,7 +23,7 @@ router.get('/monthly', async (req: AuthRequest, res: Response): Promise<void> =>
     return;
   }
 
-  const budget = await computeMonthlyBudget(req.userId!, year, month);
+  const budget = await computeMonthlyBudget(req.userId!, req.scope!, year, month);
   res.json(budget);
 });
 

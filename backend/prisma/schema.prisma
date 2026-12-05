@@ -13,6 +13,10 @@ model User {
   email          String         @unique
   password       String
   inboxEmail     String         @unique
+  /// Nombre para mostrar en "quién pagó". Si falta, se usa el email.
+  displayName    String?
+  householdId    String?
+  household      Household?     @relation(fields: [householdId], references: [id])
   pushToken      String?
   totalBudget    Float?
   currency       String         @default("USD")
@@ -26,7 +30,10 @@ model User {
   fixedExpenses  FixedExpense[]
   funds          Fund[]
   plannedEvents  PlannedEvent[]
+  sentInvites    HouseholdInvite[] @relation("InviteCreator")
   createdAt      DateTime       @default(now())
+
+  @@index([householdId])
 }
 
 model ApiToken {
@@ -65,6 +72,11 @@ model Transaction {
   // "VARIABLE"   → gasto variable cotidiano (café, restaurante, ocio…)
   // "UNEXPECTED" → gasto imprevisto (avería, urgencia médica…)
   expenseType    String        @default("VARIABLE")
+
+  // Cómo se pagó. El SMS del banco implica tarjeta; el atajo de efectivo manda
+  // "CASH". Permite ver cuánto del gasto ya no pasa por la tarjeta.
+  // "CARD" | "CASH" | "TRANSFER" | "OTHER"
+  paymentMethod  String        @default("CARD")
   plannedEventId String?
   plannedEvent   PlannedEvent? @relation(fields: [plannedEventId], references: [id])
   fixedExpenseId String?
@@ -72,6 +84,7 @@ model Transaction {
 
   @@index([userId])
   @@index([userId, expenseType])
+  @@index([userId, paymentMethod])
   @@index([plannedEventId])
   @@index([userId, date])
   @@index([userId, category])
@@ -215,4 +228,41 @@ model PlannedEvent {
 
   @@index([userId])
   @@index([userId, eventDate])
+}
+
+
+// ─── Hogar compartido ────────────────────────────────────────────────────────
+// Dos personas que comparten gastos necesitan una foto conjunta del dinero sin
+// perder quién pagó cada cosa. La regla del alcance es deliberada:
+//
+//   LECTURAS  → todo el hogar. El presupuesto, los fondos, los eventos y los
+//               informes agregan a todos los miembros.
+//   ESCRITURAS → personales. Cada fila se graba con el `userId` de quien la
+//               creó, así que "quién pagó" sale gratis y nunca se pierde.
+//
+// Por eso ningún modelo existente gana un `householdId`: la pertenencia vive
+// solo en `User`, y las consultas resuelven los miembros al leer. Esto evita
+// migrar datos y mantiene intacta la autoría de todo lo ya registrado.
+
+model Household {
+  id        String            @id @default(uuid())
+  name      String
+  members   User[]
+  invites   HouseholdInvite[]
+  createdAt DateTime          @default(now())
+}
+
+model HouseholdInvite {
+  id          String    @id @default(uuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  /// Código corto que se comparte con la otra persona.
+  code        String    @unique
+  createdById String
+  createdBy   User      @relation("InviteCreator", fields: [createdById], references: [id])
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([householdId])
 }

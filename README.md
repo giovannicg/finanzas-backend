@@ -124,6 +124,119 @@ Ella repite el mismo proceso con su propia cuenta (registro + su propio Shortcut
 
 ---
 
+## Registrar efectivo desde el iPhone
+
+La automatización anterior se dispara con el SMS del banco, así que **solo captura
+pagos con tarjeta**. Para el efectivo hace falta un atajo manual, que lanzas tú en el
+momento de pagar.
+
+### Crear el atajo
+
+1. Abre **Atajos** → pestaña **Mis atajos** → **+**
+2. Ponle nombre: **Gasto en efectivo**
+
+### Acciones
+
+```
+① "Pedir entrada"
+   Pregunta:        ¿Cuánto?
+   Tipo de entrada: Número
+
+② "Pedir entrada"
+   Pregunta:        ¿En qué?
+   Tipo de entrada: Texto
+
+③ "Obtener contenido de URL"
+   URL:    https://finanzas-backend-ten.vercel.app/api/transactions
+   Método: POST
+   Cabeceras:
+     Authorization  →  Bearer fin_...tu_api_token     (Dashboard → API Tokens)
+   Tipo de solicitud: JSON
+   Cuerpo:
+     amount         →  [Entrada proporcionada del paso ①]
+     merchant       →  [Entrada proporcionada del paso ②]
+     paymentMethod  →  "CASH"
+```
+
+Eso es todo. **`category` no hace falta**: el backend la deduce del concepto con el
+mismo categorizador que usa el SMS. Si quieres fijarla a mano, añade `category` al
+cuerpo y manda el nombre exacto de una de tus categorías.
+
+### Lanzarlo rápido
+
+Un atajo que tardas en abrir es un atajo que no usas. Elige una de estas:
+
+| Cómo | Dónde se configura |
+|---|---|
+| **Botón de Acción** (iPhone 15 Pro y posteriores) | Ajustes → Botón de Acción → Atajo |
+| **Toque en la parte trasera** | Ajustes → Accesibilidad → Tocar → Tocar atrás |
+| **Icono en la pantalla de inicio** | En el atajo: Compartir → Añadir a pantalla de inicio |
+| **Pantalla de bloqueo** | Mantén pulsada la pantalla de bloqueo → Personalizar → añade el widget de Atajos |
+| **Siri** | Di "Oye Siri, Gasto en efectivo" (usa el nombre del atajo) |
+
+### Campos opcionales
+
+Si quieres más detalle, añade al cuerpo del paso ③:
+
+| Campo | Para qué | Valores |
+|---|---|---|
+| `expenseType` | Separar un imprevisto del gasto corriente | `FIXED`, `PLANNED`, `VARIABLE` (por defecto), `UNEXPECTED` |
+| `category` | Fijar la categoría en vez de deducirla | el nombre exacto de una de tus categorías |
+| `date` | Registrar un gasto de otro día | ISO 8601, p. ej. `2026-12-04` |
+| `paymentMethod` | Distinguir la forma de pago | `CASH`, `CARD`, `TRANSFER`, `OTHER` |
+
+Con `paymentMethod` relleno, el informe de **Informes → Tarjeta frente a efectivo**
+te muestra cuánto de tu gasto ya no pasa por la tarjeta.
+
+### Variante para gastos imprevistos
+
+Duplica el atajo, llámalo **Gasto imprevisto** y añade al cuerpo
+`expenseType → "UNEXPECTED"`. Así una avería o una urgencia médica no contamina tu
+presupuesto de gasto variable cotidiano, que es lo que de verdad controlas.
+
+---
+
+## Hogar compartido
+
+Dos personas que comparten gastos necesitan una foto conjunta del dinero sin perder
+quién pagó cada cosa. Eso es lo que hace un **hogar**.
+
+### La regla
+
+| | Alcance |
+|---|---|
+| **Lecturas** (plan, fondos, eventos, informes, límites) | Todo el hogar |
+| **Escrituras** (crear un gasto, un fondo, un evento) | Personales: la fila guarda tu `userId` |
+
+De ahí sale "quién pagó" sin añadir ninguna columna: cada gasto ya recuerda quién lo
+registró. El informe lo muestra en **Informes → Quién pagó**.
+
+Dos cosas quedan **fuera** del hogar a propósito: los **API tokens** y los **logs**.
+Compartir el presupuesto no es compartir las llaves de la cuenta.
+
+### Cómo se monta
+
+1. Uno de los dos entra en **Hogar** → **Crear un hogar**
+2. **Generar código** → le pasa los 8 caracteres al otro
+3. El otro entra en **Hogar** → **Unirme a un hogar** → pega el código
+
+El código evita vocales y los caracteres que se confunden (`0`/`O`, `1`/`I`/`L`), así que
+se puede dictar por teléfono. Caduca en 7 días y sirve una sola vez.
+
+En **Hogar → Cómo apareces** cada uno pone su nombre; si se deja vacío se usa la parte
+inicial del email.
+
+### Qué NO pasa al unirse
+
+No se mueve ni se fusiona ningún dato. Cada gasto, fondo y evento sigue perteneciendo a
+quien lo creó; lo único que cambia es que las lecturas abarcan a los dos. Por eso salir
+del hogar es inofensivo: cada uno recupera su vista individual sin perder nada.
+
+Un hogar de **una sola persona** tiene exactamente el mismo alcance que ningún hogar, así
+que crear el hogar antes de que la otra persona se una no cambia nada de lo que ves.
+
+---
+
 ## Sincronización con Notion (opcional)
 
 ### Crear la base de datos en Notion
@@ -195,10 +308,26 @@ curl https://TU-URL/api/transactions/summary \
 ### Transacciones
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/transactions` | Listar (filtros: category, from, to, page) |
+| GET | `/api/transactions` | Listar (filtros: category, expenseType, paymentMethod, from, to, page) |
 | GET | `/api/transactions/summary` | Resumen por categoría del mes |
-| POST | `/api/transactions` | Crear manualmente |
+| POST | `/api/transactions` | Crear manualmente (solo `amount` y `merchant` son obligatorios) |
 | DELETE | `/api/transactions/:id` | Eliminar |
+
+### Presupuesto y análisis
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/budget/monthly` | Presupuesto del mes: ingresos, asignaciones, disponible |
+| GET | `/api/reports` | Informe semanal o mensual (`period=week\|month`) |
+| GET | `/api/reports/calendar` | Calendario financiero de 12 meses |
+| GET/POST | `/api/incomes` | Ingresos |
+| GET/POST | `/api/fixed-expenses` | Gastos fijos mensuales |
+| GET/POST | `/api/planned-events` | Gastos previsibles (+ `/reserve`, `/settle`) |
+| GET/POST | `/api/funds` | Fondos de ahorro (+ `/movements`) |
+| GET | `/api/households/me` | Hogar, miembros e invitaciones |
+| POST | `/api/households` | Crear hogar |
+| POST | `/api/households/invites` | Generar código de invitación |
+| POST | `/api/households/join` | Unirse con un código |
+| POST | `/api/households/leave` | Salir del hogar |
 
 ### Alertas
 | Método | Ruta | Descripción |
